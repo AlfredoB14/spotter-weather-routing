@@ -10,7 +10,31 @@ Given an origin, a destination, a departure time and a load weight, the app:
 - **recommends** the best route (fewest No-Travel, Severe and High miles, then lowest average risk, then shortest time) and explains why;
 - shows routes, checkpoints, risk levels, ETAs and summaries on a map, plus a **weather heatmap** along the corridor with a **0–48 h forecast slider**.
 
-> 🚧 Work in progress. Setup, architecture, risk-rule decisions and deployment notes will be documented here as the project lands.
+> 🚧 Work in progress. Setup, architecture and deployment notes will be documented here as the project lands.
+
+## Risk rules and boundary decisions
+
+The brief's table leaves some edges open to interpretation. These are the decisions, all covered by tests in `backend/tests/domain/test_risk.py`:
+
+| Condition | Low | Moderate | High | Severe | No Travel |
+|---|---|---|---|---|---|
+| Wind (mph) | [0, 25) | [25, 35) | [35, 45) | [45, 55) | ≥ 55 |
+| Rain (in/hr) | [0, 0.10) | [0.10, 0.25) | [0.25, 0.50) | [0.50, 1.00] | > 1.00 |
+| Snow (in/hr) | [0, 0.5) | [0.5, 1.0) | [1.0, 2.0) | [2.0, 3.0] | > 3.0 |
+
+- **Bands are half-open, `[lower, upper)`.** The brief lists 0.25 in/hr under both Moderate and High, and gives wind in whole mph while forecasts are decimals. Making every lower bound inclusive gives each value exactly one level:
+  - 0.25 in/hr of rain is **High**;
+  - 34.9 mph is **Moderate** and 35.0 mph is **High**.
+- **The top of Severe is closed for rain and snow.** No Travel is written as strictly greater (`>1.00`, `>3.0`), so exactly 1.00 in/hr of rain or 3.0 in/hr of snow is **Severe**.
+- **Load rules use strict comparisons.**
+  - 45–54 mph with **more than** 30,000 lb is No Travel.
+  - 35–44 mph with **more than** 40,000 lb is Severe.
+  - Exactly 30,000 or 40,000 lb does not escalate.
+  - Wind ≥ 55 mph is No Travel for any load.
+- **Wind means sustained wind** (10 m). Gusts are shown for context but do not change the level.
+- **A checkpoint's level is the worst of its factors:** load-adjusted wind, rain and snow. The API returns readable reasons for every factor that drives the level, e.g. `Wind 47 mph with a 35,000 lb load (over 30,000 lb) → No Travel`.
+- **Float noise does not cross a boundary.** Values are rounded to 6 decimals before comparing, and reason texts never round a value across a threshold (34.96 mph is not shown as "35").
+- **Each checkpoint also gets a continuous 0–4 risk index:** its level plus its position inside the band. The heatmap blends this index smoothly between forecast hours, and `floor(index)` always equals the level.
 
 ## Local setup
 
