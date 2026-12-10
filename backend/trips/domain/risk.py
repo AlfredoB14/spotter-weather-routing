@@ -76,6 +76,32 @@ WIND_MPH = Scale("wind", "mph", 25, 35, 45, 55, no_travel_inclusive=True)
 RAIN_IN_HR = Scale("rain", "in/hr", 0.10, 0.25, 0.50, 1.00, no_travel_inclusive=False)
 SNOW_IN_HR = Scale("snow", "in/hr", 0.5, 1.0, 2.0, 3.0, no_travel_inclusive=False)
 
+# Load rules (brief). Heavier loads escalate wind risk; ">" is strict, so a
+# load of exactly 30,000 or 40,000 lb does not escalate. Wind >= 55 mph is
+# already No Travel for any load through WIND_MPH.
+HEAVY_LOAD_NO_TRAVEL_LB = 30_000  # 45-54 mph and load > 30,000 lb -> No Travel
+HEAVY_LOAD_SEVERE_LB = 40_000  # 35-44 mph and load > 40,000 lb -> Severe
+
+
+@dataclass(frozen=True)
+class WindRisk:
+    level: RiskLevel
+    base_level: RiskLevel
+    """Level from wind speed alone, before load rules."""
+    escalated_by_load: bool
+
+
+def wind_risk(wind_mph: float, load_lb: float) -> WindRisk:
+    """Classify wind for a given load weight, applying the brief's load rules."""
+    load_lb = _validated(load_lb, "load")
+    base = WIND_MPH.classify(wind_mph)
+    level = base
+    if base is RiskLevel.SEVERE and load_lb > HEAVY_LOAD_NO_TRAVEL_LB:
+        level = RiskLevel.NO_TRAVEL
+    elif base is RiskLevel.HIGH and load_lb > HEAVY_LOAD_SEVERE_LB:
+        level = RiskLevel.SEVERE
+    return WindRisk(level=level, base_level=base, escalated_by_load=level is not base)
+
 
 def _validated(value: float, name: str) -> float:
     if math.isnan(value) or value < 0:
