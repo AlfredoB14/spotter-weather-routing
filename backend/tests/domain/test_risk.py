@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from trips.domain.risk import RAIN_IN_HR, SNOW_IN_HR, WIND_MPH, RiskLevel
+from trips.domain.risk import RAIN_IN_HR, SNOW_IN_HR, WIND_MPH, RiskLevel, wind_risk
 
 LOW, MODERATE, HIGH, SEVERE, NO_TRAVEL = (
     RiskLevel.LOW,
@@ -105,3 +105,37 @@ class TestSnowThresholds:
 def test_rejects_negative_or_missing_values(scale, bad_value: float) -> None:
     with pytest.raises(ValueError, match=scale.name):
         scale.classify(bad_value)
+
+
+class TestLoadRules:
+    @pytest.mark.parametrize(
+        ("mph", "load_lb", "expected", "escalated"),
+        [
+            # >= 55 mph is No Travel for any load
+            (55, 0, NO_TRAVEL, False),
+            (70, 80_000, NO_TRAVEL, False),
+            # 45-54 mph: No Travel only when load > 30,000 lb
+            (45, 30_000, SEVERE, False),
+            (45, 30_001, NO_TRAVEL, True),
+            (54.99, 30_000.5, NO_TRAVEL, True),
+            # 35-44 mph: Severe only when load > 40,000 lb
+            (35, 40_000, HIGH, False),
+            (35, 40_001, SEVERE, True),
+            (44.99, 80_000, SEVERE, True),
+            # Below 35 mph the load never escalates
+            (34.99, 80_000, MODERATE, False),
+            (10, 80_000, LOW, False),
+        ],
+    )
+    def test_heavy_loads_escalate_wind_risk(
+        self, mph: float, load_lb: float, expected, escalated: bool
+    ) -> None:
+        result = wind_risk(mph, load_lb)
+
+        assert result.level is expected
+        assert result.escalated_by_load is escalated
+        assert result.base_level is WIND_MPH.classify(mph)
+
+    def test_rejects_negative_load(self) -> None:
+        with pytest.raises(ValueError, match="load"):
+            wind_risk(40, -1)
