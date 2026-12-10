@@ -12,11 +12,40 @@ Given an origin, a destination, a departure time and a load weight, the app:
 
 > 🚧 Work in progress. Setup, architecture, risk-rule decisions and deployment notes will be documented here as the project lands.
 
+## Local setup
+
+Requirements: Python 3.13 with [uv](https://docs.astral.sh/uv/), Node 24.
+
+```bash
+cp .env.example .env          # then add your TomTom API key
+
+# API on http://127.0.0.1:8000
+cd backend && uv sync && uv run python manage.py runserver
+
+# Web app on http://localhost:5173 (proxies /api to Django), in another terminal
+cd frontend && npm ci && npm run dev
+```
+
+Tests and checks:
+
+```bash
+cd backend && uv run pytest && uv run ruff check .
+cd frontend && npm test && npm run lint && npm run typecheck
+```
+
+Production runs as a single container (see `Dockerfile`): Django serves the API and the built React app.
+
 ## Development workflow
 
-- `main` is always deployable; every change lands through a short-lived branch and a pull request with green CI (rebase-merge, linear history).
+- `main` is protected and always deployable; every change lands through a short-lived branch and a pull request with green CI (rebase-merge, linear history). Railway deploys `main`.
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
-- Secrets live in `.env` (see `.env.example`) and are never committed.
+- Git hooks run linters, formatters and a secret scan before each commit. Install them once:
+
+  ```bash
+  uv tool install pre-commit && pre-commit install
+  ```
+
+- Secrets live in `.env` (see `.env.example`) and are never committed; gitleaks checks every commit locally and in CI.
 
 ## AI assistance
 
