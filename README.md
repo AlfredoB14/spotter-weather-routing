@@ -36,6 +36,25 @@ The brief's table leaves some edges open to interpretation. These are the decisi
 - **Float noise does not cross a boundary.** Values are rounded to 6 decimals before comparing, and reason texts never round a value across a threshold (34.96 mph is not shown as "35").
 - **Each checkpoint also gets a continuous 0–4 risk index:** its level plus its position inside the band. The heatmap blends this index smoothly between forecast hours, and `floor(index)` always equals the level.
 
+## Routes, checkpoints and timing
+
+How a trip becomes a timeline before any weather is looked up. Tests live in `backend/tests/domain/` and `backend/tests/providers/`.
+
+- **Truck routing (TomTom).** Requests use `travelMode=truck` and `vehicleCommercial=true`, with live and historical traffic for the departure time. `vehicleWeight` is the gross weight: the cargo from the form plus a 33,000 lb empty tractor-trailer.
+- **Three routes.** One request asks for the fastest route plus two alternatives. If fewer than three distinct routes come back, `eco` and `shortest` routes are requested in parallel to fill the gap.
+  - Two routes count as the same when more than 90% of each lies within 300 m of the other. A variant that differs on less than a tenth of its length sees nearly the same weather.
+  - Short trips can still end with fewer than three routes; the app shows what exists.
+- **Checkpoints every 10, 25 or 50 miles.** They start at mile 0 and the destination always gets one.
+  - Each mile of road belongs to its nearest checkpoint, from midpoint to midpoint, so the covered miles add up exactly to the route length.
+  - These covered miles weight the route metrics (e.g. "miles in Severe").
+- **ETAs follow TomTom's own timing, not a constant speed.** TomTom returns cumulative distance and traffic-aware travel time for points along the polyline. Points in between are interpolated linearly by distance, as the TomTom docs allow.
+- **Hours of Service (on by default).** A simplified version of the FMCSA property-carrier rules:
+  - a 30-minute break after 8 hours of driving;
+  - a 10-hour rest after 11 hours of driving, which also resets the break clock.
+  - A stop is only added if driving continues after it, so an 8-hour trip has no break.
+  - The 14-hour duty window and the 70-hour/8-day limit are left out: they depend on the driver's prior hours, which the form does not ask for.
+  - While stopped, the truck does not move and adds no miles to any risk level. A checkpoint right at a stop uses the time the truck arrives there.
+
 ## Local setup
 
 Requirements: Python 3.13 with [uv](https://docs.astral.sh/uv/), Node 24.
