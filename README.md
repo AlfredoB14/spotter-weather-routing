@@ -55,6 +55,67 @@ How a trip becomes a timeline before any weather is looked up. Tests live in `ba
   - The 14-hour duty window and the 70-hour/8-day limit are left out: they depend on the driver's prior hours, which the form does not ask for.
   - While stopped, the truck does not move and adds no miles to any risk level. A checkpoint right at a stop uses the time the truck arrives there.
 
+## Weather, scoring and recommendation
+
+- **Weather at the ETA (Open-Meteo).** Each checkpoint reads the hourly forecast at the time the truck gets there.
+  - Wind (`wind_speed_10m`) is a value at each hour, so it is interpolated between the two hours around the ETA.
+  - Rain (`rain + showers`), snow (`snowfall`, inches of snow) and gusts are totals or maxima over the *preceding* hour, so the ETA uses the hour that contains it.
+- **A call budget.** Open-Meteo counts one call per location (600 per minute and 10,000 per day per IP), so one plan asks for at most 400 locations:
+  - Checkpoints share forecasts on a 0.1° grid (about 7 × 5 mi). Very long trips get a coarser grid, and the app says so.
+  - The heatmap uses a 0.3° grid within 30 mi of the routes, which grows until it fits what is left of the budget.
+  - Forecasts are cached per location for 30 minutes: in Redis when `REDIS_URL` is set, otherwise in memory. Re-planning the same corridor costs no calls.
+- **Route metrics, per interval:**
+  - miles at each risk level (each checkpoint stands for the miles it covers);
+  - average risk (level score 0–4 weighted by miles);
+  - the worst level on the way;
+  - the first No Travel checkpoint;
+  - total time including HOS stops.
+- **Ranking.** Routes are compared criterion by criterion. A later criterion only counts when every earlier one ties:
+  1. No Travel miles;
+  2. Severe miles;
+  3. High miles;
+  4. average risk;
+  5. total time.
+
+  Miles are compared at 0.1 mi and the average at 0.01, so float noise never decides.
+- **No Travel is never recommended.** If every route has No Travel miles, the API recommends none. It names the least bad route and where its first No Travel checkpoint is.
+- **"Why this route"** is generated from the same data:
+  - the criterion that beat the runner-up, e.g. `Fewest Severe miles: 0 vs 38.2 on Route B (same No Travel miles)`;
+  - the trade-off against the fastest route, e.g. `22 min slower than the fastest route (Route A), but avoids 38.2 Severe miles`.
+
+### API
+
+`POST /api/trips/plan` takes:
+
+```json
+{
+  "origin": {"lat": 32.78, "lon": -96.80, "label": "Dallas, TX"},
+  "destination": {"lat": 41.88, "lon": -87.63, "label": "Chicago, IL"},
+  "departure_at": "2026-12-11T14:00:00Z",
+  "load_lb": 35000,
+  "hos": true
+}
+```
+
+**Validation:**
+- the load is 0–80,000 lb;
+- departure is from 1 hour ago up to 7 days ahead;
+- origin and destination must be different places.
+
+**The response holds everything the UI needs**, so switching the 10/25/50 mi interval or moving the 0–48 h slider never calls the API again:
+- up to three routes, each with:
+  - simplified GeoJSON geometry, with the mile of every vertex;
+  - HOS stops;
+  - an `(elapsed seconds, mile)` timeline for the truck;
+  - checkpoints and metrics for each interval;
+- the recommendation for each interval;
+- a heatmap: one risk index per grid point for each hour from departure.
+
+**Errors from the external services:**
+- `422` when no truck route exists;
+- `503` with `Retry-After` for rate limits and timeouts;
+- `502` for anything else.
+
 ## Local setup
 
 Requirements: Python 3.13 with [uv](https://docs.astral.sh/uv/), Node 24.
