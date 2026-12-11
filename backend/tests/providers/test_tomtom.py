@@ -7,7 +7,8 @@ import httpx
 import pytest
 import respx
 
-from trips.domain.geometry import METERS_PER_MILE, cumulative_mi
+from tests.fakes import tomtom_route_json
+from trips.domain.geometry import cumulative_mi
 from trips.providers.errors import NoRouteFound, ProviderError, ProviderUnavailable
 from trips.providers.tomtom import TomTomRouter, depart_at, gross_weight_kg
 
@@ -23,28 +24,8 @@ def line(lon: float, n: int = 12) -> list:
     return [(40.0 + 2 * k / (n - 1), lon) for k in range(n)]
 
 
-def route_json(points: list, mph: float = 55.0, every: int = 3) -> dict:
-    """A route in TomTom's response shape, with sparse ``progress`` entries."""
-    miles = cumulative_mi(points)
-    meters = [m * METERS_PER_MILE for m in miles]
-    seconds = [m / mph * 3600 for m in miles]
-    indices = sorted({*range(0, len(points), every), len(points) - 1})
-    return {
-        "summary": {
-            "lengthInMeters": round(meters[-1]),
-            "travelTimeInSeconds": round(seconds[-1]),
-            "trafficDelayInSeconds": 120,
-        },
-        "legs": [{"points": [{"latitude": lat, "longitude": lon} for lat, lon in points]}],
-        "progress": [
-            {"pointIndex": i, "distanceInMeters": meters[i], "travelTimeInSeconds": seconds[i]}
-            for i in indices
-        ],
-    }
-
-
 def answer(*routes: list) -> httpx.Response:
-    payload = {"formatVersion": "0.0.12", "routes": [route_json(r) for r in routes]}
+    payload = {"formatVersion": "0.0.12", "routes": [tomtom_route_json(r) for r in routes]}
     return httpx.Response(200, json=payload)
 
 
