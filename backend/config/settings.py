@@ -18,6 +18,7 @@ env = environ.Env(
     DJANGO_ALLOWED_HOSTS=(list, ["localhost", "127.0.0.1"]),
     DJANGO_CSRF_TRUSTED_ORIGINS=(list, []),
     TOMTOM_API_KEY=(str, ""),
+    REDIS_URL=(str, ""),
 )
 if (REPO_ROOT / ".env").exists():
     environ.Env.read_env(REPO_ROOT / ".env")
@@ -34,6 +35,25 @@ CSRF_TRUSTED_ORIGINS = env("DJANGO_CSRF_TRUSTED_ORIGINS")
 
 # Third-party API keys
 TOMTOM_API_KEY = env("TOMTOM_API_KEY")
+
+# Weather forecasts are cached per location (see trips/providers/openmeteo.py).
+# Redis when REDIS_URL is set (shared by all workers), else per-process memory.
+REDIS_URL = env("REDIS_URL")
+if REDIS_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": REDIS_URL,
+        }
+    }
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "weather",
+            "OPTIONS": {"MAX_ENTRIES": 5000},
+        }
+    }
 
 # The API is stateless JSON: no sessions, auth, admin or database models.
 INSTALLED_APPS = [
