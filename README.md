@@ -129,6 +129,12 @@ How a trip becomes a timeline before any weather is looked up. Tests live in `ba
   - A new plan starts on the recommended route (or the least bad one).
   - Click a route on the map or in the list to select it.
 - **Popups:** a checkpoint shows its ETA, wind, gusts, rain, snow and the reason for its level. A stop shows when the break or rest starts and ends.
+- **Checkpoint spacing:** 10, 25 or 50 mi, switched from the panel. The plan already holds all three, so the route colors, checkpoints and recommendation change at once with no new request.
+- **Time slider and Play:** they cover 0 to 48 h from departure, labelled in local time. Play runs the 48 hours in 24 seconds. Moving the slider never calls the API.
+- **Trucks:** each route's truck sits where its timeline puts it at the slider time, colored by the risk of the stretch it is on. It shows when it is on a break, resting or arrived.
+- **Weather grid:** it shows the risk of the weather at the slider time on the grid the API returns (one index per hour per cell).
+  - Between two hours, the value blends the two linearly, so it changes smoothly. Only the layer's paint expression changes; the data is uploaded once.
+  - Each cell is a soft circle rather than a MapLibre `heatmap` layer, because a heatmap adds up overlapping points: a dense patch of calm cells would look risky. Circles show each cell's own value, in the same color bands as the routes.
 - **All map layers run on the GPU** (line and circle layers over GeoJSON sources), not one React component per point. Only the two endpoints are DOM markers.
 
 ## Local setup

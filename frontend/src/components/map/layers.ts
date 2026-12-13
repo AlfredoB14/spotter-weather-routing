@@ -2,6 +2,12 @@
 import type { LayerProps } from 'react-map-gl/maplibre'
 
 import { riskColorExpression } from '../../lib/mapData'
+import {
+  cellRadiusExpression,
+  riskAtHourExpression,
+  riskOpacity,
+  riskStepColor,
+} from '../../lib/timeline'
 
 export const STOP_COLORS = { break: '#f9a825', rest: '#0b3d4f' } as const
 
@@ -87,3 +93,23 @@ export function stopLayer(selected: string | null): LayerProps {
 
 /** Layers that respond to hover and click, topmost first. */
 export const INTERACTIVE_LAYERS = ['stops', 'checkpoints', 'routes-hit']
+
+/**
+ * Weather risk on the grid at the slider time: one soft circle per cell.
+ * A MapLibre heatmap layer would add up overlapping points, so a dense
+ * patch of calm cells would look risky; circles show each cell's own value.
+ */
+export function gridLayer(hours: number, maxHours: number, cellDeg: number, latitude: number) {
+  const value = riskAtHourExpression(hours, maxHours)
+  const layer: LayerProps = {
+    id: 'weather-grid',
+    type: 'circle',
+    paint: {
+      'circle-color': riskStepColor(value) as never,
+      'circle-opacity': riskOpacity(value) as never,
+      'circle-radius': cellRadiusExpression(cellDeg, latitude) as never,
+      'circle-blur': 0.6,
+    },
+  }
+  return layer
+}
