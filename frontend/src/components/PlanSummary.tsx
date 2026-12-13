@@ -5,6 +5,7 @@ import Typography from '@mui/material/Typography'
 import type { IntervalKey, PlanResponse } from '../api/types'
 import { rankedRoutes } from '../lib/routeSummary'
 import { RouteCard, type RouteStatus } from './summary/RouteCard'
+import { WhyThisRoute } from './summary/WhyThisRoute'
 
 interface PlanSummaryProps {
   plan: PlanResponse
@@ -13,7 +14,7 @@ interface PlanSummaryProps {
   onSelectRoute: (routeId: string) => void
 }
 
-/** One card per route, best first, and the recommendation; a card selects its route on the map. */
+/** The recommendation and one card per route, best first; a card selects its route on the map. */
 export function PlanSummary({ plan, interval, selectedRouteId, onSelectRoute }: PlanSummaryProps) {
   const recommendation = plan.recommendation[interval]
   const ranked = rankedRoutes(plan, interval)
@@ -29,6 +30,7 @@ export function PlanSummary({ plan, interval, selectedRouteId, onSelectRoute }: 
 
   return (
     <Stack spacing={1.5}>
+      <WhyThisRoute recommendation={recommendation} ranked={ranked} interval={interval} />
       <Typography variant="subtitle2" component="h2">
         {ranked.length === 1 ? '1 route' : `${ranked.length} routes, best first`}
       </Typography>
@@ -45,13 +47,6 @@ export function PlanSummary({ plan, interval, selectedRouteId, onSelectRoute }: 
           />
         ))}
       </Stack>
-      <Alert severity={recommendation.all_no_travel ? 'error' : 'success'}>
-        {recommendation.explanation.map((line) => (
-          <Typography key={line} variant="body2">
-            {line}
-          </Typography>
-        ))}
-      </Alert>
       {plan.notes.map((note) => (
         <Alert key={note} severity="info">
           {note}

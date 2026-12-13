@@ -135,7 +135,20 @@ How a trip becomes a timeline before any weather is looked up. Tests live in `ba
 - **Weather grid:** it shows the risk of the weather at the slider time on the grid the API returns (one index per hour per cell).
   - Between two hours, the value blends the two linearly, so it changes smoothly. Only the layer's paint expression changes; the data is uploaded once.
   - Each cell is a soft circle rather than a MapLibre `heatmap` layer, because a heatmap adds up overlapping points: a dense patch of calm cells would look risky. Circles show each cell's own value, in the same color bands as the routes.
-- **All map layers run on the GPU** (line and circle layers over GeoJSON sources), not one React component per point. Only the two endpoints are DOM markers.
+- **All map layers run on the GPU** (line and circle layers over GeoJSON sources), not one React component per point. Only the two endpoints and the trucks (one per route) are DOM markers.
+
+## Route panel
+
+- **Route cards, best first,** in the ranking for the chosen spacing. Each card shows:
+  - distance, total time with HOS stops, and arrival in local time;
+  - a bar of miles per risk level, and the risky miles, worst first;
+  - driving time, the HOS stops, and the time difference with the top route.
+
+  Clicking a card selects that route on the map; clicking a route or truck on the map selects its card.
+- **"Why Route X"** shows the API's explanation. "Compare all routes" opens the table it comes from: the five criteria in ranking order, one column per route, with a ✓ on the criterion that decided.
+- **No Travel:**
+  - A card whose route crosses No Travel says from which mile, at what time and why.
+  - If every route does, the panel says that no route is safe to drive and marks the least bad one. It also says when that route's truck would reach the first No Travel stretch.
 
 ## Local setup
 
