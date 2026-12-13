@@ -1,25 +1,22 @@
 import Alert from '@mui/material/Alert'
 import AppBar from '@mui/material/AppBar'
 import Box from '@mui/material/Box'
-import CircularProgress from '@mui/material/CircularProgress'
 import LinearProgress from '@mui/material/LinearProgress'
 import Paper from '@mui/material/Paper'
 import Stack from '@mui/material/Stack'
 import Toolbar from '@mui/material/Toolbar'
 import Typography from '@mui/material/Typography'
 import { useMutation } from '@tanstack/react-query'
-import { lazy, Suspense, useState } from 'react'
+import { useState } from 'react'
 
 import { ApiError, planTrip } from './api/client'
 import type { IntervalKey, PlanResponse } from './api/types'
 import { BackendStatus } from './components/BackendStatus'
 import { IntervalPicker } from './components/IntervalPicker'
+import { MapArea } from './components/map/MapArea'
 import { PlanSummary } from './components/PlanSummary'
 import { TripForm } from './components/TripForm'
 import { errorsFromApi } from './lib/tripForm'
-
-// MapLibre is most of the bundle: load it in parallel with the form instead of before it.
-const MapView = lazy(() => import('./components/map/MapView'))
 
 /** Message for errors that are not tied to a form field. */
 function planErrorMessage(error: Error): string | null {
@@ -94,22 +91,12 @@ export function App() {
             )}
           </Stack>
         </Paper>
-        <Box sx={{ bgcolor: 'grey.100', minHeight: { xs: 360, md: 0 } }} aria-label="Map">
-          <Suspense
-            fallback={
-              <Box sx={{ display: 'grid', placeItems: 'center', height: '100%' }}>
-                <CircularProgress aria-label="Loading map" />
-              </Box>
-            }
-          >
-            <MapView
-              plan={data}
-              interval={interval}
-              selectedRouteId={selectedRouteId}
-              onSelectRoute={selectRoute}
-            />
-          </Suspense>
-        </Box>
+        <MapArea
+          plan={data}
+          interval={interval}
+          selectedRouteId={selectedRouteId}
+          onSelectRoute={selectRoute}
+        />
       </Box>
     </Box>
   )

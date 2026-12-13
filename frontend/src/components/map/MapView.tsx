@@ -19,18 +19,21 @@ import {
   segmentsCollection,
   stopsCollection,
 } from '../../lib/mapData'
-import { INTERACTIVE_LAYERS, checkpointLayer, routeLayers, stopLayer } from './layers'
+import { truckState } from '../../lib/timeline'
+import { INTERACTIVE_LAYERS, checkpointLayer, gridLayer, routeLayers, stopLayer } from './layers'
 import { MapLegend } from './MapLegend'
 import { CheckpointDetails, StopDetails } from './MapPopups'
+import { TruckMarker } from './TruckMarker'
 
 /** Free vector tiles from OpenFreeMap (OpenStreetMap data), no key needed. */
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron'
 const US_VIEW = { longitude: -98.5, latitude: 39.5, zoom: 3.3 }
 
-/** Room around the routes; on wide maps the left side also clears the legend. */
+/** Room around the routes, keeping them clear of the legend at the bottom. */
 function fitPadding(width: number) {
-  const edge = width < 600 ? 24 : 48
-  return { top: edge, bottom: edge, right: edge, left: width < 600 ? edge : 200 }
+  return width < 600
+    ? { top: 24, right: 24, left: 24, bottom: 110 }
+    : { top: 48, right: 56, left: 48, bottom: 120 }
 }
 
 interface Picked {
@@ -43,6 +46,9 @@ interface Picked {
 export interface MapViewProps {
   plan: PlanResponse | undefined
   interval: IntervalKey
+  /** Hours after departure shown by the trucks and the weather grid. */
+  hours: number
+  showGrid: boolean
   selectedRouteId: string | null
   onSelectRoute: (routeId: string) => void
 }
@@ -64,7 +70,14 @@ function Endpoint({ color, label }: { color: string; label: string }) {
   )
 }
 
-export default function MapView({ plan, interval, selectedRouteId, onSelectRoute }: MapViewProps) {
+export default function MapView({
+  plan,
+  interval,
+  hours,
+  showGrid,
+  selectedRouteId,
+  onSelectRoute,
+}: MapViewProps) {
   const mapRef = useRef<MapRef>(null)
   const [picked, setPicked] = useState<Picked | null>(null)
   const [hovering, setHovering] = useState(false)
@@ -72,15 +85,23 @@ export default function MapView({ plan, interval, selectedRouteId, onSelectRoute
   const segments = useMemo(() => plan && segmentsCollection(plan, interval), [plan, interval])
   const checkpoints = useMemo(() => plan && checkpointsCollection(plan, interval), [plan, interval])
   const stops = useMemo(() => plan && stopsCollection(plan), [plan])
+  const bounds = useMemo(() => plan && planBounds(plan), [plan])
+  const trucks = useMemo(
+    () => plan?.routes.map((route) => truckState(route, interval, hours * 3600)) ?? [],
+    [plan, interval, hours],
+  )
+  // The selected truck is drawn last so it stays on top.
+  const orderedTrucks = [...trucks].sort(
+    (a, b) => Number(a.route === selectedRouteId) - Number(b.route === selectedRouteId),
+  )
 
   // Frame every route when a new plan arrives.
   useEffect(() => {
     const map = mapRef.current
-    const bounds = plan && planBounds(plan)
     if (map && bounds) {
       map.fitBounds(bounds, { padding: fitPadding(map.getContainer().clientWidth), duration: 800 })
     }
-  }, [plan])
+  }, [bounds])
 
   function handleClick(event: MapLayerMouseEvent) {
     const features = event.features ?? []
@@ -131,6 +152,19 @@ export default function MapView({ plan, interval, selectedRouteId, onSelectRoute
         touchPitch={false}
       >
         <NavigationControl position="top-right" showCompass={false} />
+        {plan && bounds && (
+          <Source id="weather-grid" type="geojson" data={plan.heatmap.points}>
+            <Layer
+              {...gridLayer(
+                hours,
+                plan.heatmap.hours,
+                plan.heatmap.cell_deg,
+                (bounds[0][1] + bounds[1][1]) / 2,
+              )}
+              layout={{ visibility: showGrid ? 'visible' : 'none' }}
+            />
+          </Source>
+        )}
         {segments && (
           <Source id="routes" type="geojson" data={segments}>
             {routeLayers(selectedRouteId).map((layer) => (
@@ -158,6 +192,14 @@ export default function MapView({ plan, interval, selectedRouteId, onSelectRoute
             </Marker>
           </>
         )}
+        {orderedTrucks.map((truck) => (
+          <TruckMarker
+            key={truck.route}
+            truck={truck}
+            selected={truck.route === selectedRouteId}
+            onSelect={onSelectRoute}
+          />
+        ))}
         {popupRoute && popupAt && (
           <Popup
             longitude={popupAt.lon}
@@ -177,7 +219,7 @@ export default function MapView({ plan, interval, selectedRouteId, onSelectRoute
           </Popup>
         )}
       </Map>
-      {plan && <MapLegend />}
+      {plan && <MapLegend showGrid={showGrid} />}
     </Box>
   )
 }
