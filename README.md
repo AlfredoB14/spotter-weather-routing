@@ -60,7 +60,7 @@ frontend/
   src/lib/           pure helpers for map data, timeline, risk colors, panel text and form rules
   src/components/    trip form, route panel, map (MapLibre) and time slider
 Dockerfile           Node build stage + Python runtime; Django serves the built app
-railway.json         Railway build and health check
+render.yaml          Render Blueprint: the web service, its health check and variables
 .github/workflows/   CI: backend, frontend, secret scan, Docker build and smoke test
 ```
 
@@ -283,23 +283,30 @@ Production runs as a single container (see `Dockerfile`): Django serves the API 
 
 ## Deployment
 
-The app runs on [Railway](https://railway.com) as one container built from the `Dockerfile` (see `railway.json`):
-- Gunicorn runs 2 workers with 4 threads each.
-- Django serves both the API and the built React app.
-- Railway checks `/api/health` before switching traffic to a new deploy.
-- Railway deploys `main` after CI passes.
+The app runs on [Render](https://render.com) as one Docker web service, described in `render.yaml`:
+- Render builds the `Dockerfile`. Gunicorn runs 2 workers with 4 threads each, and Django serves both the API and the built React app.
+- Render checks `/api/health` before it switches traffic to a new deploy.
+- Render deploys a commit on `main` only after its CI checks pass.
+
+To set it up, create a Blueprint from this repository in the Render dashboard. Render generates `DJANGO_SECRET_KEY` and asks for `TOMTOM_API_KEY`.
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `DJANGO_SECRET_KEY` | yes | Django secret key |
-| `DJANGO_ALLOWED_HOSTS` | yes | The public host name, e.g. `myapp.up.railway.app` |
+| `DJANGO_SECRET_KEY` | yes | Django secret key; Render generates it |
 | `TOMTOM_API_KEY` | yes | TomTom routing and search |
+| `DJANGO_ALLOWED_HOSTS` | no | Host names to serve besides Render's own, e.g. a custom domain. Render's host name (`RENDER_EXTERNAL_HOSTNAME`) is added automatically. |
 | `REDIS_URL` | no | Shared cache for forecasts, searches and rate-limit counts |
 | `API_RATE_GEOCODE`, `API_RATE_PLAN` | no | Per-client limits; default `60/min` and `10/min` |
 | `DJANGO_NUM_PROXIES` | no | Proxies in front of the app, to read the client IP from `X-Forwarded-For` |
 | `WEATHER_SCENARIO` | no | Demo only: `winter_storm` replaces the forecast with a [synthetic storm](#demo-storm) |
 
-HTTPS ends at Railway's proxy, and Django trusts its `X-Forwarded-Proto` header.
+HTTPS ends at Render's proxy, and Django trusts its `X-Forwarded-Proto` header.
+
+**The free plan** gives 512 MB of RAM and 0.1 CPU:
+- After 15 minutes without traffic the service spins down. The next visit waits about a minute while it starts again, and the in-memory cache starts empty.
+- A plan uses about 0.3 s of CPU on a developer machine; the rest is waiting for TomTom and Open-Meteo. On 0.1 CPU it takes a few seconds longer than the times under [Performance](#performance).
+
+A paid instance type avoids both; only `plan` in `render.yaml` changes.
 
 ## Limitations and trade-offs
 
@@ -310,12 +317,13 @@ HTTPS ends at Railway's proxy, and Django trusts its `X-Forwarded-Proto` header.
 - **The weather grid covers the first 48 hours,** as the brief asks. On longer trips, checkpoints past 48 hours still get their own forecast at their ETA.
 - **Open-Meteo limits calls per IP,** and a hosting provider's outgoing IP may be shared with other apps. The call budget and the cache keep usage low.
 - **When a provider fails, the API says so.** While measuring, Open-Meteo once answered 502 from its own gateway, and the app returned "The weather service is unavailable." with a `503`.
+- **The hosted app runs on Render's free plan.** After 15 idle minutes it spins down, and the first visit after that waits about a minute. See [Deployment](#deployment).
 - **Rate-limit counts are per worker without Redis,** so with 2 workers a client can briefly get up to twice the limit.
 - **Gusts are shown but do not change the level.** The brief's wind thresholds are read as sustained wind.
 
 ## Development workflow
 
-- `main` is protected and always deployable; every change lands through a short-lived branch and a pull request with green CI (rebase-merge, linear history). Railway deploys `main`.
+- `main` is protected and always deployable; every change lands through a short-lived branch and a pull request with green CI (rebase-merge, linear history). Render deploys `main` once CI passes.
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
 - Git hooks run linters, formatters and a secret scan before each commit. Install them once:
 
