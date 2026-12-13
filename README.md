@@ -10,7 +10,58 @@ Given an origin, a destination, a departure time and a load weight, the app:
 - **recommends** the best route (fewest No-Travel, Severe and High miles, then lowest average risk, then shortest time) and explains why;
 - shows routes, checkpoints, risk levels, ETAs and summaries on a map, plus a **weather heatmap** along the corridor with a **0–48 h forecast slider**.
 
-> 🚧 Work in progress. Setup, architecture and deployment notes will be documented here as the project lands.
+<!-- The live app and the video walkthrough are linked here with the v1.0.0 release. -->
+
+## Contents
+
+- [How it works](#how-it-works) · [Project structure](#project-structure)
+- [Risk rules and boundary decisions](#risk-rules-and-boundary-decisions)
+- [Routes, checkpoints and timing](#routes-checkpoints-and-timing) · [Weather, scoring and recommendation](#weather-scoring-and-recommendation) · [API](#api)
+- [Map](#map) · [Route panel](#route-panel) · [Performance](#performance)
+- [Tests and CI](#tests-and-ci) · [Local setup](#local-setup) · [Deployment](#deployment)
+- [Limitations and trade-offs](#limitations-and-trade-offs) · [Development workflow](#development-workflow) · [AI assistance](#ai-assistance)
+
+## How it works
+
+```mermaid
+flowchart LR
+    UI["React app<br/>form, route panel, map"] -- "POST /api/trips/plan<br/>GET /api/geocode" --> API["Django API<br/>planner"]
+    API -- "truck routes, places" --> TT[("TomTom")]
+    API -- "hourly forecasts" --> OM[("Open-Meteo")]
+    API -- "forecasts, searches,<br/>rate-limit counts" --> C[("Redis or memory")]
+```
+
+One `POST /api/trips/plan` does all the work on the server:
+
+1. **Routes.** TomTom returns up to three truck routes for the gross weight and the departure time.
+2. **Timeline.** Each route gets TomTom's traffic-aware travel time along the road. Hours-of-service stops are added on top.
+3. **Checkpoints** every 10, 25 and 50 miles, each with the time the truck gets there.
+4. **Weather.** Open-Meteo's hourly forecast is read for every checkpoint at its ETA, and for a grid around the routes for the next 48 hours.
+5. **Risk.** Every checkpoint gets a level and its reasons, and every route gets its miles per level, for each spacing.
+6. **Recommendation.** For each spacing, the API ranks the routes and explains the pick.
+
+The browser gets all of it in one response. Switching the spacing, moving the time slider, placing the trucks and drawing the weather grid all happen locally, with no further requests.
+
+## Project structure
+
+```
+backend/
+  config/            settings from environment variables, URLs, WSGI
+  trips/
+    domain/          pure logic, no I/O: risk rules, geometry, checkpoints, ETA and HOS,
+                     weather lookup, corridor grid, ranking and explanation
+    providers/       TomTom (routing, search) and Open-Meteo clients: batching, caching, errors
+    planner.py       turns a trip request into the plan response
+    api/             DRF views, request validation, URLs, per-client rate limits
+  tests/             pytest: domain, providers (HTTP mocked with respx), planner, API
+frontend/
+  src/api/           typed client and response types
+  src/lib/           pure helpers for map data, timeline, risk colors, panel text and form rules
+  src/components/    trip form, route panel, map (MapLibre) and time slider
+Dockerfile           Node build stage + Python runtime; Django serves the built app
+railway.json         Railway build and health check
+.github/workflows/   CI: backend, frontend, secret scan, Docker build and smoke test
+```
 
 ## Risk rules and boundary decisions
 
@@ -83,7 +134,7 @@ How a trip becomes a timeline before any weather is looked up. Tests live in `ba
   - the criterion that beat the runner-up, e.g. `Fewest Severe miles: 0 vs 38.2 on Route B (same No Travel miles)`;
   - the trade-off against the fastest route, e.g. `22 min slower than the fastest route (Route A), but avoids 38.2 Severe miles`.
 
-### API
+## API
 
 `POST /api/trips/plan` takes:
 
@@ -163,6 +214,36 @@ Past a limit the API answers `429` with `Retry-After`, and the UI says how long 
   - Before the first plan, and while a plan is being computed, the map says so.
   - When a plan arrives, the panel scrolls to its results.
 
+## Performance
+
+- **One request per plan.** The response carries three routes, each with checkpoints and metrics for all three spacings, plus 49 hours of the weather grid. Moving the slider or switching the spacing sends nothing; the network tab stays quiet.
+- **Measured** with the real providers on Dallas → Chicago (three routes of 990 to 1,110 mi, 382 forecast locations):
+  - The plan is 337 KB of JSON, and 73 KB with gzip.
+  - It takes about 5 s once the forecasts are cached; most of that time is TomTom routing, which is never cached because it uses live traffic. Without cached forecasts it takes 6 to 7 s.
+- **Provider calls run in parallel.** Open-Meteo is called in chunks a few at a time, and the extra TomTom route types (eco, shortest) are fetched at the same time.
+- **Caching.** Forecasts are kept 30 minutes per location and searches 24 hours per query, in Redis when `REDIS_URL` is set and in memory otherwise.
+- **Small payloads.** Route geometry is simplified on the server, and API responses are gzipped. WhiteNoise serves pre-compressed static files, and the hashed asset files are cached forever.
+- **Front end:**
+  - MapLibre (273 KB gzipped) is its own chunk, loaded in parallel with the form. The main chunk, mostly MUI and React, is 192 KB gzipped.
+  - Every route, checkpoint, stop and grid cell is drawn by a GPU layer; only the endpoints and the trucks are DOM elements.
+  - Each frame of Play changes only a paint expression and three marker positions. The clock state lives next to the map, so the form and the route cards do not re-render.
+
+## Tests and CI
+
+- **Backend: 350 pytest tests, 99% line coverage.** Every domain, provider, planner and API module is at 99 to 100%. The tests cover:
+  - every threshold in the brief and its edge cases, in parametrized tables;
+  - load escalation, ETA interpolation and HOS stop placement;
+  - checkpoint miles adding up to the route length;
+  - route filling and de-duplication;
+  - weather at the ETA, the call budget, and the ranking with its explanation, including the case where every route is No Travel;
+  - the API end to end, with TomTom and Open-Meteo mocked over HTTP.
+- **Front end: 112 Vitest tests.** They cover the pure helpers behind the map, the slider, the trucks, the panel and the form, and the API client's error handling.
+- **CI on every pull request:**
+  - backend: ruff lint and format, then pytest with coverage;
+  - frontend: eslint, prettier, `tsc`, Vitest and the production build;
+  - a gitleaks secret scan;
+  - a build of the production Docker image, which is started and smoke-tested on `/api/health` and `/`.
+
 ## Local setup
 
 Requirements: Python 3.13 with [uv](https://docs.astral.sh/uv/), Node 24.
@@ -185,6 +266,37 @@ cd frontend && npm test && npm run lint && npm run typecheck
 ```
 
 Production runs as a single container (see `Dockerfile`): Django serves the API and the built React app.
+
+## Deployment
+
+The app runs on [Railway](https://railway.com) as one container built from the `Dockerfile` (see `railway.json`):
+- Gunicorn runs 2 workers with 4 threads each.
+- Django serves both the API and the built React app.
+- Railway checks `/api/health` before switching traffic to a new deploy.
+- Railway deploys `main` after CI passes.
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `DJANGO_SECRET_KEY` | yes | Django secret key |
+| `DJANGO_ALLOWED_HOSTS` | yes | The public host name, e.g. `myapp.up.railway.app` |
+| `TOMTOM_API_KEY` | yes | TomTom routing and search |
+| `REDIS_URL` | no | Shared cache for forecasts, searches and rate-limit counts |
+| `API_RATE_GEOCODE`, `API_RATE_PLAN` | no | Per-client limits; default `60/min` and `10/min` |
+| `DJANGO_NUM_PROXIES` | no | Proxies in front of the app, to read the client IP from `X-Forwarded-For` |
+
+HTTPS ends at Railway's proxy, and Django trusts its `X-Forwarded-Proto` header.
+
+## Limitations and trade-offs
+
+- **The app chooses among TomTom's routes; it does not route around a storm.** If every route crosses No Travel, the panel says so and suggests a later departure.
+- **Weather is a forecast.** It comes from Open-Meteo's best-match model at hourly resolution. One grid cell stands for its whole area: 0.1°, or 0.2° on long trips to stay within the call budget.
+- **Hours of service are simplified:** a 30-minute break after 8 hours of driving and a 10-hour rest after 11. The 14-hour window and the weekly limits need the driver's prior hours, which the form does not ask for.
+- **The truck is only described by its weight.** The 33,000 lb tare is a constant, and TomTom gets the gross weight but no height, length or hazmat class.
+- **The weather grid covers the first 48 hours,** as the brief asks. On longer trips, checkpoints past 48 hours still get their own forecast at their ETA.
+- **Open-Meteo limits calls per IP,** and a hosting provider's outgoing IP may be shared with other apps. The call budget and the cache keep usage low.
+- **When a provider fails, the API says so.** While measuring, Open-Meteo once answered 502 from its own gateway, and the app returned "The weather service is unavailable." with a `503`.
+- **Rate-limit counts are per worker without Redis,** so with 2 workers a client can briefly get up to twice the limit.
+- **Gusts are shown but do not change the level.** The brief's wind thresholds are read as sustained wind.
 
 ## Development workflow
 
