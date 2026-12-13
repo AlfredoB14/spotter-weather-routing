@@ -35,6 +35,9 @@ if not SECRET_KEY:
     SECRET_KEY = "django-insecure-local-development-only"
 
 ALLOWED_HOSTS = env("DJANGO_ALLOWED_HOSTS")
+# Render sets the service's public host name, and its health checks use it too.
+if render_host := env.str("RENDER_EXTERNAL_HOSTNAME", default=""):
+    ALLOWED_HOSTS.append(render_host)
 CSRF_TRUSTED_ORIGINS = env("DJANGO_CSRF_TRUSTED_ORIGINS")
 
 # Third-party API keys
@@ -122,7 +125,7 @@ def WHITENOISE_IMMUTABLE_FILE_TEST(path: str, url: str) -> bool:
     return url.startswith("/assets/") and bool(_VITE_HASHED_ASSET.match(url))
 
 
-# Running behind Railway's HTTPS proxy
+# HTTPS ends at the host's proxy (Render), which sets X-Forwarded-Proto
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_CONTENT_TYPE_NOSNIFF = True
 
