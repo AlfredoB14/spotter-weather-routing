@@ -1,7 +1,7 @@
 import Alert from '@mui/material/Alert'
 import Chip from '@mui/material/Chip'
 import List from '@mui/material/List'
-import ListItem from '@mui/material/ListItem'
+import ListItemButton from '@mui/material/ListItemButton'
 import ListItemText from '@mui/material/ListItemText'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
@@ -10,9 +10,15 @@ import type { IntervalKey, PlanResponse } from '../api/types'
 import { formatDateTime, formatDuration, formatMiles } from '../lib/format'
 import { RISK_META } from '../lib/risk'
 
-/** Plain list of the planned routes and the recommendation. */
-export function PlanSummary({ plan }: { plan: PlanResponse }) {
-  const interval = String(plan.default_interval) as IntervalKey
+interface PlanSummaryProps {
+  plan: PlanResponse
+  interval: IntervalKey
+  selectedRouteId: string | null
+  onSelectRoute: (routeId: string) => void
+}
+
+/** Plain list of the planned routes and the recommendation; a click shows a route on the map. */
+export function PlanSummary({ plan, interval, selectedRouteId, onSelectRoute }: PlanSummaryProps) {
   const recommendation = plan.recommendation[interval]
 
   return (
@@ -28,7 +34,12 @@ export function PlanSummary({ plan }: { plan: PlanResponse }) {
           const leastBad =
             recommendation.all_no_travel && recommendation.best_available_id === route.id
           return (
-            <ListItem key={route.id} disableGutters>
+            <ListItemButton
+              key={route.id}
+              selected={route.id === selectedRouteId}
+              onClick={() => onSelectRoute(route.id)}
+              sx={{ borderRadius: 1 }}
+            >
               <ListItemText
                 primary={
                   <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
@@ -43,7 +54,7 @@ export function PlanSummary({ plan }: { plan: PlanResponse }) {
                   RISK_META[metrics.max_level].label
                 }
               />
-            </ListItem>
+            </ListItemButton>
           )
         })}
       </List>
