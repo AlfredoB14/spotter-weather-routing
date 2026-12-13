@@ -121,6 +121,16 @@ How a trip becomes a timeline before any weather is looked up. Tests live in `ba
 - `503` with `Retry-After` for rate limits and timeouts;
 - `502` for anything else.
 
+## Map
+
+- **Base map:** MapLibre GL with [OpenFreeMap](https://openfreemap.org) vector tiles (OpenStreetMap data). It needs no API key. The map code loads as its own chunk, in parallel with the form.
+- **Routes:** each route is cut into stretches colored by risk level. Every checkpoint colors the miles it stands for, midpoint to midpoint, and neighbouring checkpoints with the same level are merged into one line.
+- **Selection:** the selected route is drawn on top, thicker, with its checkpoints and HOS stops. The others are dimmed.
+  - A new plan starts on the recommended route (or the least bad one).
+  - Click a route on the map or in the list to select it.
+- **Popups:** a checkpoint shows its ETA, wind, gusts, rain, snow and the reason for its level. A stop shows when the break or rest starts and ends.
+- **All map layers run on the GPU** (line and circle layers over GeoJSON sources), not one React component per point. Only the two endpoints are DOM markers.
+
 ## Local setup
 
 Requirements: Python 3.13 with [uv](https://docs.astral.sh/uv/), Node 24.
