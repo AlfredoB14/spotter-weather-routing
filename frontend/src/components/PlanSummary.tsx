@@ -1,14 +1,10 @@
 import Alert from '@mui/material/Alert'
-import Chip from '@mui/material/Chip'
-import List from '@mui/material/List'
-import ListItemButton from '@mui/material/ListItemButton'
-import ListItemText from '@mui/material/ListItemText'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 
 import type { IntervalKey, PlanResponse } from '../api/types'
-import { formatDateTime, formatDuration, formatMiles } from '../lib/format'
-import { RISK_META } from '../lib/risk'
+import { rankedRoutes } from '../lib/routeSummary'
+import { RouteCard, type RouteStatus } from './summary/RouteCard'
 
 interface PlanSummaryProps {
   plan: PlanResponse
@@ -17,46 +13,38 @@ interface PlanSummaryProps {
   onSelectRoute: (routeId: string) => void
 }
 
-/** Plain list of the planned routes and the recommendation; a click shows a route on the map. */
+/** One card per route, best first, and the recommendation; a card selects its route on the map. */
 export function PlanSummary({ plan, interval, selectedRouteId, onSelectRoute }: PlanSummaryProps) {
   const recommendation = plan.recommendation[interval]
+  const ranked = rankedRoutes(plan, interval)
+  const top = ranked[0] ?? null
+
+  const statusOf = (routeId: string): RouteStatus => {
+    if (recommendation.route_id === routeId) return 'recommended'
+    if (recommendation.all_no_travel && recommendation.best_available_id === routeId) {
+      return 'least_bad'
+    }
+    return null
+  }
 
   return (
     <Stack spacing={1.5}>
       <Typography variant="subtitle2" component="h2">
-        {plan.routes.length === 1 ? '1 route' : `${plan.routes.length} routes`}
+        {ranked.length === 1 ? '1 route' : `${ranked.length} routes, best first`}
       </Typography>
-      <List dense disablePadding>
-        {plan.routes.map((route) => {
-          const metrics = route.metrics[interval]
-          const recommended = recommendation.route_id === route.id
-          const leastBad =
-            recommendation.all_no_travel && recommendation.best_available_id === route.id
-          return (
-            <ListItemButton
-              key={route.id}
-              selected={route.id === selectedRouteId}
-              onClick={() => onSelectRoute(route.id)}
-              sx={{ borderRadius: 1 }}
-            >
-              <ListItemText
-                primary={
-                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                    <span>Route {route.id}</span>
-                    {recommended && <Chip size="small" color="success" label="Recommended" />}
-                    {leastBad && <Chip size="small" color="warning" label="Least bad" />}
-                  </Stack>
-                }
-                secondary={
-                  `${formatMiles(route.length_mi)} · ${formatDuration(route.total_time_s)} · ` +
-                  `arrives ${formatDateTime(route.arrival_at)} · worst: ` +
-                  RISK_META[metrics.max_level].label
-                }
-              />
-            </ListItemButton>
-          )
-        })}
-      </List>
+      <Stack spacing={1}>
+        {ranked.map((route) => (
+          <RouteCard
+            key={route.id}
+            route={route}
+            interval={interval}
+            status={statusOf(route.id)}
+            reference={route === top ? null : top}
+            selected={route.id === selectedRouteId}
+            onSelect={() => onSelectRoute(route.id)}
+          />
+        ))}
+      </Stack>
       <Alert severity={recommendation.all_no_travel ? 'error' : 'success'}>
         {recommendation.explanation.map((line) => (
           <Typography key={line} variant="body2">
