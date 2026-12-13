@@ -17,7 +17,7 @@ Given an origin, a destination, a departure time and a load weight, the app:
 - [How it works](#how-it-works) · [Project structure](#project-structure)
 - [Risk rules and boundary decisions](#risk-rules-and-boundary-decisions)
 - [Routes, checkpoints and timing](#routes-checkpoints-and-timing) · [Weather, scoring and recommendation](#weather-scoring-and-recommendation) · [API](#api)
-- [Map](#map) · [Route panel](#route-panel) · [Performance](#performance)
+- [Map](#map) · [Route panel](#route-panel) · [Demo storm](#demo-storm) · [Performance](#performance)
 - [Tests and CI](#tests-and-ci) · [Local setup](#local-setup) · [Deployment](#deployment)
 - [Limitations and trade-offs](#limitations-and-trade-offs) · [Development workflow](#development-workflow) · [AI assistance](#ai-assistance)
 
@@ -50,7 +50,8 @@ backend/
   trips/
     domain/          pure logic, no I/O: risk rules, geometry, checkpoints, ETA and HOS,
                      weather lookup, corridor grid, ranking and explanation
-    providers/       TomTom (routing, search) and Open-Meteo clients: batching, caching, errors
+    providers/       TomTom (routing, search) and Open-Meteo clients: batching, caching, errors;
+                     a synthetic storm for demos
     planner.py       turns a trip request into the plan response
     api/             DRF views, request validation, URLs, per-client rate limits
   tests/             pytest: domain, providers (HTTP mocked with respx), planner, API
@@ -214,6 +215,19 @@ Past a limit the API answers `429` with `Retry-After`, and the UI says how long 
   - Before the first plan, and while a plan is being computed, the map says so.
   - When a plan arrives, the panel scrolls to its results.
 
+## Demo storm
+
+Real forecasts are often calm, and then every route is Low. For demos, `WEATHER_SCENARIO=winter_storm` replaces Open-Meteo with a made-up winter storm (`backend/trips/providers/scenario.py`):
+- **The front.** It starts over the southern Plains (101°W) when the plan is made and moves east at about 25 mph. Its northern end runs ahead.
+- **Snow and rain.** Snow falls north of 37°N and rain south of it, in three bands that step down from Severe at the front to Moderate.
+- **Wind.** A gale blows in the core between 35.5°N and 38.5°N: Severe, or No Travel above 30,000 lb. Right on the front near 37°N it is No Travel for any load.
+
+Routes, ETAs, risk rules and the ranking run unchanged. The plan says `"synthetic": true` next to the source, and the panel shows a "Demo mode" warning above the recommendation. The setting is off by default, and production leaves it unset.
+
+For example, with 35,000 lb leaving 6 hours after the plan:
+- Dallas → Chicago recommends a route 40 minutes slower that avoids 100 Severe miles.
+- On Amarillo → St. Louis every route crosses No Travel, so the panel recommends none.
+
 ## Performance
 
 - **One request per plan.** The response carries three routes, each with checkpoints and metrics for all three spacings, plus 49 hours of the weather grid. Moving the slider or switching the spacing sends nothing; the network tab stays quiet.
@@ -230,7 +244,7 @@ Past a limit the API answers `429` with `Retry-After`, and the UI says how long 
 
 ## Tests and CI
 
-- **Backend: 350 pytest tests, 99% line coverage.** Every domain, provider, planner and API module is at 99 to 100%. The tests cover:
+- **Backend: 369 pytest tests, 99% line coverage.** Every domain, provider, planner and API module is at 99 to 100%. The tests cover:
   - every threshold in the brief and its edge cases, in parametrized tables;
   - load escalation, ETA interpolation and HOS stop placement;
   - checkpoint miles adding up to the route length;
@@ -283,6 +297,7 @@ The app runs on [Railway](https://railway.com) as one container built from the `
 | `REDIS_URL` | no | Shared cache for forecasts, searches and rate-limit counts |
 | `API_RATE_GEOCODE`, `API_RATE_PLAN` | no | Per-client limits; default `60/min` and `10/min` |
 | `DJANGO_NUM_PROXIES` | no | Proxies in front of the app, to read the client IP from `X-Forwarded-For` |
+| `WEATHER_SCENARIO` | no | Demo only: `winter_storm` replaces the forecast with a [synthetic storm](#demo-storm) |
 
 HTTPS ends at Railway's proxy, and Django trusts its `X-Forwarded-Proto` header.
 
