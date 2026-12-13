@@ -3,9 +3,10 @@ from functools import cache
 
 from django.conf import settings
 from rest_framework import status
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, throttle_classes
 from rest_framework.request import Request
 from rest_framework.response import Response
+from rest_framework.throttling import SimpleRateThrottle
 
 from trips.api.serializers import PlanRequestSerializer
 from trips.planner import Place, TripRequest, plan_trip
@@ -39,6 +40,21 @@ def get_weather() -> OpenMeteoClient:
     return OpenMeteoClient()
 
 
+class ClientRateThrottle(SimpleRateThrottle):
+    """Requests per client IP. The API has no users, so every request counts."""
+
+    def get_cache_key(self, request: Request, view: object) -> str:
+        return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
+
+
+class GeocodeThrottle(ClientRateThrottle):
+    scope = "geocode"
+
+
+class PlanThrottle(ClientRateThrottle):
+    scope = "plan"
+
+
 def provider_error_response(exc: ProviderError) -> Response:
     headers = {"Retry-After": "60"} if isinstance(exc, ProviderUnavailable) else None
     body = {"detail": f"{exc.message[:1].upper()}{exc.message[1:]}.", "source": exc.provider}
@@ -46,6 +62,7 @@ def provider_error_response(exc: ProviderError) -> Response:
 
 
 @api_view(["GET"])
+@throttle_classes([GeocodeThrottle])
 def geocode(request: Request) -> Response:
     """US places matching ``q``, for the origin and destination fields."""
     query = " ".join(request.query_params.get("q", "").split())
@@ -60,6 +77,7 @@ def geocode(request: Request) -> Response:
 
 
 @api_view(["POST"])
+@throttle_classes([PlanThrottle])
 def plan(request: Request) -> Response:
     """Plan a trip: three routes with weather risk along each, and a recommendation."""
     serializer = PlanRequestSerializer(data=request.data)
