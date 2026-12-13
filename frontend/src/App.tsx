@@ -13,6 +13,7 @@ import { lazy, Suspense, useState } from 'react'
 import { ApiError, planTrip } from './api/client'
 import type { IntervalKey, PlanResponse } from './api/types'
 import { BackendStatus } from './components/BackendStatus'
+import { IntervalPicker } from './components/IntervalPicker'
 import { PlanSummary } from './components/PlanSummary'
 import { TripForm } from './components/TripForm'
 import { errorsFromApi } from './lib/tripForm'
@@ -33,9 +34,11 @@ export function App() {
   const plan = useMutation({ mutationFn: planTrip })
   const errorMessage = plan.error ? planErrorMessage(plan.error) : null
   const [choice, setChoice] = useState<{ plan: PlanResponse; routeId: string } | null>(null)
+  // The spacing is a preference, so it carries over to the next plan.
+  const [pickedInterval, setPickedInterval] = useState<IntervalKey | null>(null)
 
   const data = plan.data
-  const interval = String(data?.default_interval ?? 25) as IntervalKey
+  const interval = pickedInterval ?? (String(data?.default_interval ?? 25) as IntervalKey)
   const recommendation = data?.recommendation[interval]
   // A new plan starts on its recommended route (or the least bad one).
   const selectedRouteId =
@@ -74,6 +77,13 @@ export function App() {
               </Box>
             )}
             {errorMessage && <Alert severity="error">{errorMessage}</Alert>}
+            {data && (
+              <IntervalPicker
+                intervals={data.intervals}
+                value={interval}
+                onChange={setPickedInterval}
+              />
+            )}
             {data && (
               <PlanSummary
                 plan={data}

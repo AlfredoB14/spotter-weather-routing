@@ -24,8 +24,7 @@ export function PlanSummary({ plan, interval, selectedRouteId, onSelectRoute }: 
   return (
     <Stack spacing={1.5}>
       <Typography variant="subtitle2" component="h2">
-        {plan.routes.length === 1 ? '1 route' : `${plan.routes.length} routes`}, checkpoints every{' '}
-        {interval} mi
+        {plan.routes.length === 1 ? '1 route' : `${plan.routes.length} routes`}
       </Typography>
       <List dense disablePadding>
         {plan.routes.map((route) => {
