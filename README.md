@@ -121,6 +121,12 @@ How a trip becomes a timeline before any weather is looked up. Tests live in `ba
 - `503` with `Retry-After` for rate limits and timeouts;
 - `502` for anything else.
 
+**Limits per client (IP).** They protect the free TomTom and Open-Meteo quotas:
+- `/api/geocode`: 60 requests a minute (`API_RATE_GEOCODE`);
+- `/api/trips/plan`: 10 a minute (`API_RATE_PLAN`).
+
+Past a limit the API answers `429` with `Retry-After`, and the UI says how long to wait. The counts live in the cache, so several workers share them only with Redis. Behind a reverse proxy, set `DJANGO_NUM_PROXIES` to the number of proxies so the client IP is read from `X-Forwarded-For`.
+
 ## Map
 
 - **Base map:** MapLibre GL with [OpenFreeMap](https://openfreemap.org) vector tiles (OpenStreetMap data). It needs no API key. The map code loads as its own chunk, in parallel with the form.

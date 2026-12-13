@@ -19,6 +19,9 @@ env = environ.Env(
     DJANGO_CSRF_TRUSTED_ORIGINS=(list, []),
     TOMTOM_API_KEY=(str, ""),
     REDIS_URL=(str, ""),
+    API_RATE_GEOCODE=(str, "60/min"),
+    API_RATE_PLAN=(str, "10/min"),
+    DJANGO_NUM_PROXIES=(int, None),
 )
 if (REPO_ROOT / ".env").exists():
     environ.Env.read_env(REPO_ROOT / ".env")
@@ -80,6 +83,14 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.AllowAny"],
     "UNAUTHENTICATED_USER": None,
+    # Per-client limits that protect the free TomTom and Open-Meteo quotas. Counts live
+    # in the default cache, so they are shared between workers only with Redis.
+    "DEFAULT_THROTTLE_RATES": {
+        "geocode": env("API_RATE_GEOCODE"),
+        "plan": env("API_RATE_PLAN"),
+    },
+    # Proxies in front of the app; the client IP is taken from X-Forwarded-For.
+    "NUM_PROXIES": env("DJANGO_NUM_PROXIES"),
 }
 
 LANGUAGE_CODE = "en-us"
