@@ -22,6 +22,7 @@ env = environ.Env(
     API_RATE_GEOCODE=(str, "60/min"),
     API_RATE_PLAN=(str, "10/min"),
     DJANGO_NUM_PROXIES=(int, None),
+    WEATHER_SCENARIO=(str, ""),
 )
 if (REPO_ROOT / ".env").exists():
     environ.Env.read_env(REPO_ROOT / ".env")
@@ -38,6 +39,13 @@ CSRF_TRUSTED_ORIGINS = env("DJANGO_CSRF_TRUSTED_ORIGINS")
 
 # Third-party API keys
 TOMTOM_API_KEY = env("TOMTOM_API_KEY")
+
+# Demo only: "winter_storm" replaces the real forecast with a synthetic storm
+# (trips/providers/scenario.py). Empty means real Open-Meteo forecasts.
+WEATHER_SCENARIOS = ("", "winter_storm")
+WEATHER_SCENARIO = env("WEATHER_SCENARIO")
+if WEATHER_SCENARIO not in WEATHER_SCENARIOS:
+    raise ImproperlyConfigured(f"WEATHER_SCENARIO must be one of {WEATHER_SCENARIOS}.")
 
 # Weather forecasts are cached per location (see trips/providers/openmeteo.py).
 # Redis when REDIS_URL is set (shared by all workers), else per-process memory.
