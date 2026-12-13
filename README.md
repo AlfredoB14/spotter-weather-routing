@@ -155,6 +155,13 @@ Past a limit the API answers `429` with `Retry-After`, and the UI says how long 
 - **No Travel:**
   - A card whose route crosses No Travel says from which mile, at what time and why.
   - If every route does, the panel says that no route is safe to drive and marks the least bad one. It also says when that route's truck would reach the first No Travel stretch.
+- **Small screens:**
+  - The panel and the map stack, and the whole page scrolls.
+  - The map takes most of the screen and moves with two fingers, so one finger still scrolls the page.
+  - "Show map" jumps to it.
+- **Guidance:**
+  - Before the first plan, and while a plan is being computed, the map says so.
+  - When a plan arrives, the panel scrolls to its results.
 
 ## Local setup
 

@@ -1,4 +1,5 @@
 import Alert from '@mui/material/Alert'
+import Button from '@mui/material/Button'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 
@@ -31,9 +32,15 @@ export function PlanSummary({ plan, interval, selectedRouteId, onSelectRoute }: 
   return (
     <Stack spacing={1.5}>
       <WhyThisRoute recommendation={recommendation} ranked={ranked} interval={interval} />
-      <Typography variant="subtitle2" component="h2">
-        {ranked.length === 1 ? '1 route' : `${ranked.length} routes, best first`}
-      </Typography>
+      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+        <Typography variant="subtitle2" component="h2">
+          {ranked.length === 1 ? '1 route' : `${ranked.length} routes, best first`}
+        </Typography>
+        {/* On small screens the map sits below the panel. */}
+        <Button href="#map" size="small" sx={{ display: { md: 'none' } }}>
+          Show map ↓
+        </Button>
+      </Stack>
       <Stack spacing={1}>
         {ranked.map((route) => (
           <RouteCard

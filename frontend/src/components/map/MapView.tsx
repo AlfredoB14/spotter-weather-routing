@@ -1,6 +1,8 @@
 import 'maplibre-gl/dist/maplibre-gl.css'
 
 import Box from '@mui/material/Box'
+import { useTheme } from '@mui/material/styles'
+import useMediaQuery from '@mui/material/useMediaQuery'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Map, {
   Layer,
@@ -81,6 +83,9 @@ export default function MapView({
   const mapRef = useRef<MapRef>(null)
   const [picked, setPicked] = useState<Picked | null>(null)
   const [hovering, setHovering] = useState(false)
+  // Below md the page scrolls past the map: one finger scrolls, two move the map.
+  // Read on the first render because MapLibre only takes this option at creation.
+  const pageScrolls = useMediaQuery(useTheme().breakpoints.down('md'), { noSsr: true })
 
   const segments = useMemo(() => plan && segmentsCollection(plan, interval), [plan, interval])
   const checkpoints = useMemo(() => plan && checkpointsCollection(plan, interval), [plan, interval])
@@ -150,6 +155,7 @@ export default function MapView({
         onClick={handleClick}
         dragRotate={false}
         touchPitch={false}
+        cooperativeGestures={pageScrolls}
       >
         <NavigationControl position="top-right" showCompass={false} />
         {plan && bounds && (
