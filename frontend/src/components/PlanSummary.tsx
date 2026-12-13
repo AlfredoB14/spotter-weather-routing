@@ -31,6 +31,11 @@ export function PlanSummary({ plan, interval, selectedRouteId, onSelectRoute }: 
 
   return (
     <Stack spacing={1.5}>
+      {plan.weather.synthetic && (
+        <Alert severity="warning" variant="outlined">
+          Demo mode: the weather is a synthetic winter storm, not a forecast.
+        </Alert>
+      )}
       <WhyThisRoute recommendation={recommendation} ranked={ranked} interval={interval} />
       <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
         <Typography variant="subtitle2" component="h2">
