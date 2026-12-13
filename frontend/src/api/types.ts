@@ -118,6 +118,12 @@ export interface PlanResponse {
     cell_deg: number
     points: { type: 'FeatureCollection'; features: HeatmapFeature[] }
   }
-  weather: { source: string; locations: number; checkpoint_cell_deg: number }
+  weather: {
+    source: string
+    /** Made-up demo weather (`WEATHER_SCENARIO` on the server), not a forecast. */
+    synthetic: boolean
+    locations: number
+    checkpoint_cell_deg: number
+  }
   notes: string[]
 }
