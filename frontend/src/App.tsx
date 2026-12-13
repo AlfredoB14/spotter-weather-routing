@@ -7,7 +7,7 @@ import Stack from '@mui/material/Stack'
 import Toolbar from '@mui/material/Toolbar'
 import Typography from '@mui/material/Typography'
 import { useMutation } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { ApiError, planTrip } from './api/client'
 import type { IntervalKey, PlanResponse } from './api/types'
@@ -27,6 +27,10 @@ function planErrorMessage(error: Error): string | null {
   return 'Could not reach the server. Check your connection and try again.'
 }
 
+function scrollBehavior(): ScrollBehavior {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+}
+
 export function App() {
   const plan = useMutation({ mutationFn: planTrip })
   const errorMessage = plan.error ? planErrorMessage(plan.error) : null
@@ -44,8 +48,23 @@ export function App() {
       : (recommendation?.route_id ?? recommendation?.best_available_id ?? null)
   const selectRoute = (routeId: string) => data && setChoice({ plan: data, routeId })
 
+  // The form fills most of the panel, so bring each new plan's results into view.
+  const resultsRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (data) resultsRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' })
+  }, [data])
+
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100dvh' }}>
+    // From md up the panel and the map fill the screen and the panel scrolls;
+    // below md they stack and the whole page scrolls.
+    <Box
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        minHeight: '100dvh',
+        height: { md: '100dvh' },
+      }}
+    >
       <AppBar position="static" elevation={0}>
         <Toolbar sx={{ gap: 2 }}>
           <Typography variant="h6" component="h1" sx={{ flexGrow: 1 }}>
@@ -57,12 +76,12 @@ export function App() {
       <Box
         sx={{
           flex: 1,
-          minHeight: 0,
+          minHeight: { md: 0 },
           display: 'grid',
           gridTemplateColumns: { xs: '1fr', md: '380px 1fr' },
         }}
       >
-        <Paper square elevation={1} sx={{ p: 2, overflow: 'auto' }}>
+        <Paper square elevation={1} sx={{ p: 2, overflow: { md: 'auto' } }}>
           <Stack spacing={2}>
             <TripForm onSubmit={plan.mutateAsync} pending={plan.isPending} />
             {plan.isPending && (
@@ -75,19 +94,19 @@ export function App() {
             )}
             {errorMessage && <Alert severity="error">{errorMessage}</Alert>}
             {data && (
-              <IntervalPicker
-                intervals={data.intervals}
-                value={interval}
-                onChange={setPickedInterval}
-              />
-            )}
-            {data && (
-              <PlanSummary
-                plan={data}
-                interval={interval}
-                selectedRouteId={selectedRouteId}
-                onSelectRoute={selectRoute}
-              />
+              <Stack ref={resultsRef} spacing={2} sx={{ scrollMarginTop: 16 }}>
+                <IntervalPicker
+                  intervals={data.intervals}
+                  value={interval}
+                  onChange={setPickedInterval}
+                />
+                <PlanSummary
+                  plan={data}
+                  interval={interval}
+                  selectedRouteId={selectedRouteId}
+                  onSelectRoute={selectRoute}
+                />
+              </Stack>
             )}
           </Stack>
         </Paper>
@@ -96,6 +115,7 @@ export function App() {
           interval={interval}
           selectedRouteId={selectedRouteId}
           onSelectRoute={selectRoute}
+          pending={plan.isPending}
         />
       </Box>
     </Box>

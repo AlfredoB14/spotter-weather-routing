@@ -1,5 +1,7 @@
 import Box from '@mui/material/Box'
 import CircularProgress from '@mui/material/CircularProgress'
+import Paper from '@mui/material/Paper'
+import Typography from '@mui/material/Typography'
 import { lazy, Suspense, useEffect, useState } from 'react'
 
 import type { IntervalKey, PlanResponse } from '../../api/types'
@@ -22,13 +24,15 @@ interface MapAreaProps {
   interval: IntervalKey
   selectedRouteId: string | null
   onSelectRoute: (routeId: string) => void
+  /** A plan request is in flight. */
+  pending: boolean
 }
 
 /**
  * The map plus its time slider. The clock lives here so that playing only
  * re-renders the map and the slider, not the form and the route list.
  */
-export function MapArea({ plan, interval, selectedRouteId, onSelectRoute }: MapAreaProps) {
+export function MapArea({ plan, interval, selectedRouteId, onSelectRoute, pending }: MapAreaProps) {
   const [clock, setClock] = useState<Clock>({ plan: undefined, hours: 0, playing: false })
   const [showGrid, setShowGrid] = useState(true)
   // A new plan starts at departure, paused.
@@ -63,10 +67,17 @@ export function MapArea({ plan, interval, selectedRouteId, onSelectRoute }: MapA
 
   return (
     <Box
-      sx={{ display: 'flex', flexDirection: 'column', minHeight: { xs: 460, md: 0 } }}
+      // Below md the page scrolls, so the map gets most of the screen on its own.
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: { xs: '85dvh', md: 'auto' },
+        minHeight: { xs: 480, md: 0 },
+      }}
       aria-label="Map"
+      id="map"
     >
-      <Box sx={{ flex: 1, minHeight: 0, bgcolor: 'grey.100' }}>
+      <Box sx={{ flex: 1, minHeight: 0, bgcolor: 'grey.100', position: 'relative' }}>
         <Suspense
           fallback={
             <Box sx={{ display: 'grid', placeItems: 'center', height: '100%' }}>
@@ -83,6 +94,34 @@ export function MapArea({ plan, interval, selectedRouteId, onSelectRoute }: MapA
             onSelectRoute={onSelectRoute}
           />
         </Suspense>
+        {(pending || !plan) && (
+          // Visual only: the panel already announces the request to screen readers.
+          <Paper
+            elevation={2}
+            aria-hidden
+            sx={{
+              position: 'absolute',
+              top: 12,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              width: 'max-content',
+              maxWidth: 'calc(100% - 112px)',
+              px: 2,
+              py: 1,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 1,
+              pointerEvents: 'none',
+            }}
+          >
+            {pending && <CircularProgress size={16} />}
+            <Typography variant="body2">
+              {pending
+                ? 'Finding truck routes and checking the weather…'
+                : 'Plan a trip to compare three truck routes and the weather along them.'}
+            </Typography>
+          </Paper>
+        )}
       </Box>
       {plan && (
         <TimeSlider
