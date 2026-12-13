@@ -1,16 +1,24 @@
 """TomTom client against mocked HTTP with synthetic routes (no real API calls)."""
 
+import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta, timezone
 
 import httpx
 import pytest
 import respx
+from django.core.cache.backends.locmem import LocMemCache
 
 from tests.fakes import tomtom_route_json
 from trips.domain.geometry import cumulative_mi
 from trips.providers.errors import NoRouteFound, ProviderError, ProviderUnavailable
-from trips.providers.tomtom import TomTomRouter, depart_at, gross_weight_kg
+from trips.providers.tomtom import (
+    PlaceMatch,
+    TomTomRouter,
+    TomTomSearch,
+    depart_at,
+    gross_weight_kg,
+)
 
 ROUTE_URL = r"https://api\.tomtom\.com/routing/1/calculateRoute/.+/json"
 NOW = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
@@ -237,3 +245,96 @@ class TestErrors:
         assert ProviderError.status_code == 502
         assert ProviderUnavailable.status_code == 503
         assert NoRouteFound.status_code == 422
+
+
+SEARCH_URL = r"https://api\.tomtom\.com/search/2/search/.+\.json"
+
+
+def search_json(*results: dict) -> httpx.Response:
+    return httpx.Response(200, json={"summary": {}, "results": list(results)})
+
+
+CITY = {
+    "type": "Geography",
+    "entityType": "Municipality",
+    "address": {"municipality": "Springfield", "freeformAddress": "Springfield, IL"},
+    "position": {"lat": 39.8, "lon": -89.65},
+}
+POI = {
+    "type": "POI",
+    "poi": {"name": "Example Truck Stop"},
+    "address": {"freeformAddress": "100 Main St, Springfield, IL 62701"},
+    "position": {"lat": 39.79, "lon": -89.64},
+}
+
+
+class TestSearch:
+    @pytest.fixture
+    def search(self) -> Iterator[TomTomSearch]:
+        with httpx.Client() as client:
+            yield TomTomSearch(
+                "test-key", client=client, cache=LocMemCache(f"t-{uuid.uuid4()}", {})
+            )
+
+    @respx.mock
+    def test_typeahead_search_in_the_us(self, search: TomTomSearch) -> None:
+        mock = respx.get(url__regex=SEARCH_URL).mock(return_value=search_json(CITY, POI))
+        matches = search.search("  springfield   il ")
+        request = mock.calls.last.request
+        assert request.url.raw_path.startswith(b"/search/2/search/springfield%20il.json?")
+        assert request.url.params["typeahead"] == "true"
+        assert request.url.params["countrySet"] == "US"
+        assert request.url.params["limit"] == "5"
+        assert matches == [
+            PlaceMatch("Springfield, IL", 39.8, -89.65, "Geography"),
+            PlaceMatch(
+                "Example Truck Stop, 100 Main St, Springfield, IL 62701", 39.79, -89.64, "POI"
+            ),
+        ]
+
+    @respx.mock
+    def test_query_with_slashes_is_escaped(self, search: TomTomSearch) -> None:
+        mock = respx.get(url__regex=SEARCH_URL).mock(return_value=search_json())
+        search.search("I-35/I-80")
+        assert mock.calls.last.request.url.raw_path.startswith(b"/search/2/search/I-35%2FI-80.json")
+
+    @respx.mock
+    def test_same_query_is_cached(self, search: TomTomSearch) -> None:
+        mock = respx.get(url__regex=SEARCH_URL).mock(return_value=search_json(CITY))
+        search.search("Springfield")
+        assert search.search("springfield ") == [
+            PlaceMatch("Springfield, IL", 39.8, -89.65, "Geography")
+        ]
+        assert mock.call_count == 1
+
+    @pytest.mark.parametrize(
+        ("response", "error", "message"),
+        [
+            (httpx.Response(429), ProviderUnavailable, "rate limit"),
+            (httpx.Response(403), ProviderError, "search API key was rejected"),
+            (
+                httpx.Response(400, json={"detailedError": {"code": "NO_ROUTE_FOUND"}}),
+                ProviderError,
+                r"search request failed \(400\)",
+            ),
+            (httpx.Response(200, json={"results": [{"address": {}}]}), ProviderError, "unexpected"),
+        ],
+    )
+    @respx.mock
+    def test_errors(
+        self, search: TomTomSearch, response: httpx.Response, error: type, message: str
+    ) -> None:
+        respx.get(url__regex=SEARCH_URL).mock(return_value=response)
+        with pytest.raises(error, match=message) as caught:
+            search.search("Springfield")
+        assert type(caught.value) is error
+
+    @respx.mock
+    def test_timeout(self, search: TomTomSearch) -> None:
+        respx.get(url__regex=SEARCH_URL).mock(side_effect=httpx.ReadTimeout("slow"))
+        with pytest.raises(ProviderUnavailable, match="search service timed out"):
+            search.search("Springfield")
+
+    def test_needs_an_api_key(self) -> None:
+        with pytest.raises(ProviderError, match="search API key is not configured"):
+            TomTomSearch("")
