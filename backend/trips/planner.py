@@ -54,6 +54,11 @@ class RoutingProvider(Protocol):
 
 
 class WeatherProvider(Protocol):
+    source: str
+    """Name shown with the plan, e.g. ``"Open-Meteo"``."""
+    synthetic: bool
+    """True for made-up demo weather rather than a forecast."""
+
     def hourly(
         self, locations: Sequence[LatLon], start: date, end: date
     ) -> dict[LatLon, HourlySeries]: ...
@@ -146,7 +151,8 @@ def plan_trip(
         "recommendation": {str(k): _recommendation_json(r) for k, r in recommendations.items()},
         "heatmap": _heatmap_json(trip, locations, series),
         "weather": {
-            "source": "Open-Meteo",
+            "source": weather.source,
+            "synthetic": weather.synthetic,
             "locations": len(fetch),
             "checkpoint_cell_deg": locations.checkpoint_cell_deg,
         },

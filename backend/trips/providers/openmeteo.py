@@ -36,6 +36,9 @@ _CACHE_PREFIX = "openmeteo:v1"
 
 
 class OpenMeteoClient:
+    source = PROVIDER
+    synthetic = False
+
     def __init__(
         self, *, client: httpx.Client | None = None, cache: BaseCache | None = None
     ) -> None:

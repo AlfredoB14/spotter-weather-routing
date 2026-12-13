@@ -9,9 +9,10 @@ from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 
 from trips.api.serializers import PlanRequestSerializer
-from trips.planner import Place, TripRequest, plan_trip
+from trips.planner import Place, TripRequest, WeatherProvider, plan_trip
 from trips.providers.errors import ProviderError, ProviderUnavailable
 from trips.providers.openmeteo import OpenMeteoClient
+from trips.providers.scenario import WinterStormScenario
 from trips.providers.tomtom import TomTomRouter, TomTomSearch
 
 GEOCODE_MIN_CHARS = 3
@@ -36,7 +37,9 @@ def get_search() -> TomTomSearch:
 
 
 @cache
-def get_weather() -> OpenMeteoClient:
+def get_weather() -> WeatherProvider:
+    if settings.WEATHER_SCENARIO == "winter_storm":
+        return WinterStormScenario()
     return OpenMeteoClient()
 
 

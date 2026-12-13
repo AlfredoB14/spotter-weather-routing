@@ -89,6 +89,9 @@ def open_meteo_handler(fn: WeatherFn = calm) -> Callable[[httpx.Request], httpx.
 class FakeWeather:
     """In-memory weather provider driven by a function of place and time."""
 
+    source = "Open-Meteo"
+    synthetic = False
+
     def __init__(self, fn: WeatherFn = calm) -> None:
         self.fn = fn
         self.calls: list[tuple[list[LatLon], date, date]] = []
