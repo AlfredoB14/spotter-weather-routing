@@ -1,20 +1,28 @@
-"""TomTom Calculate Route in truck mode, filled up to three distinct routes.
+"""TomTom clients: truck routing and place search.
 
-One request asks for the fastest truck route plus two alternatives. When
-TomTom returns fewer distinct routes (common on short trips), ``eco`` and
+Routing asks for the fastest truck route plus two alternatives. When TomTom
+returns fewer distinct routes (common on short trips), ``eco`` and
 ``shortest`` routes are requested in parallel and duplicates are dropped
 (see ``trips.domain.route.distinct_routes``). Those extra requests are best
 effort: if they fail, the routes already found are returned.
+
+Search backs the origin and destination fields: Fuzzy Search in typeahead
+mode, limited to the US and cached for a day per query.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import quote
 
 import httpx
+from django.core.cache import caches
+from django.core.cache.backends.base import BaseCache
 
 from trips.domain.geometry import LatLon
 from trips.domain.route import ProgressPoint, Route, distinct_routes
@@ -24,6 +32,9 @@ logger = logging.getLogger(__name__)
 
 PROVIDER = "TomTom"
 ROUTE_URL = "https://api.tomtom.com/routing/1/calculateRoute/{locations}/json"
+SEARCH_URL = "https://api.tomtom.com/search/2/search/{query}.json"
+SEARCH_LIMIT = 5
+SEARCH_CACHE_TTL_S = 24 * 3600  # places do not move; saves the 2,500/month search quota
 DEFAULT_TIMEOUT = httpx.Timeout(20.0, connect=5.0)
 
 ROUTES_WANTED = 3
@@ -110,13 +121,7 @@ class TomTomRouter:
         self, origin: LatLon, destination: LatLon, params: dict[str, Any], source: str
     ) -> list[Route]:
         url = ROUTE_URL.format(locations=f"{_coord(origin)}:{_coord(destination)}")
-        try:
-            response = self._client.get(url, params=params)
-        except httpx.TimeoutException as exc:
-            raise ProviderUnavailable(PROVIDER, "the routing service timed out") from exc
-        except httpx.HTTPError as exc:
-            raise ProviderUnavailable(PROVIDER, "could not reach the routing service") from exc
-        _raise_for_status(response)
+        response = _get(self._client, url, params, "routing")
         try:
             return _parse_routes(response.json(), source)
         except (ValueError, KeyError, TypeError) as exc:
@@ -127,21 +132,36 @@ def _coord(point: LatLon) -> str:
     return f"{point[0]:.6f},{point[1]:.6f}"
 
 
-def _raise_for_status(response: httpx.Response) -> None:
+def _get(client: httpx.Client, url: str, params: dict[str, Any], service: str) -> httpx.Response:
+    """GET with network and HTTP failures mapped to provider errors.
+
+    ``service`` ("routing" or "search") only shapes the error messages.
+    """
+    try:
+        response = client.get(url, params=params)
+    except httpx.TimeoutException as exc:
+        raise ProviderUnavailable(PROVIDER, f"the {service} service timed out") from exc
+    except httpx.HTTPError as exc:
+        raise ProviderUnavailable(PROVIDER, f"could not reach the {service} service") from exc
+    _raise_for_status(response, service)
+    return response
+
+
+def _raise_for_status(response: httpx.Response, service: str) -> None:
     status = response.status_code
     if status < 400:
         return
     detail = _error_detail(response)
-    logger.warning("TomTom answered %s: %s", status, detail)
+    logger.warning("TomTom %s answered %s: %s", service, status, detail)
     if status == 429:
         raise ProviderUnavailable(PROVIDER, "rate limit reached, try again in a minute")
     if status >= 500:
-        raise ProviderUnavailable(PROVIDER, "the routing service is unavailable")
+        raise ProviderUnavailable(PROVIDER, f"the {service} service is unavailable")
     if status in (401, 403):
-        raise ProviderError(PROVIDER, "the routing API key was rejected")
-    if any(code in detail for code in _NO_ROUTE_CODES):
+        raise ProviderError(PROVIDER, f"the {service} API key was rejected")
+    if service == "routing" and any(code in detail for code in _NO_ROUTE_CODES):
         raise NoRouteFound(PROVIDER, "no truck route connects these locations")
-    raise ProviderError(PROVIDER, f"the routing request failed ({status})")
+    raise ProviderError(PROVIDER, f"the {service} request failed ({status})")
 
 
 def _error_detail(response: httpx.Response) -> str:
@@ -193,3 +213,63 @@ def _parse_routes(payload: dict[str, Any], source: str) -> list[Route]:
             )
         )
     return routes
+
+
+@dataclass(frozen=True)
+class PlaceMatch:
+    label: str
+    lat: float
+    lon: float
+    kind: str
+
+
+class TomTomSearch:
+    """Fuzzy Search for the origin and destination fields (US only)."""
+
+    def __init__(
+        self, api_key: str, *, client: httpx.Client | None = None, cache: BaseCache | None = None
+    ) -> None:
+        if not api_key:
+            raise ProviderError(PROVIDER, "the search API key is not configured")
+        self._key = api_key
+        self._client = client or httpx.Client(timeout=DEFAULT_TIMEOUT)
+        self._cache = cache if cache is not None else caches["default"]
+
+    def search(self, query: str) -> list[PlaceMatch]:
+        query = " ".join(query.split())
+        # Hashed: queries contain spaces and symbols that some cache backends reject.
+        digest = hashlib.sha256(query.lower().encode()).hexdigest()[:32]
+        cache_key = f"tomtom:search:v1:{digest}"
+        cached = self._cache.get(cache_key)
+        if cached is not None:
+            return cached
+        params = {
+            "key": self._key,
+            "typeahead": "true",
+            "countrySet": "US",
+            "limit": SEARCH_LIMIT,
+            "language": "en-US",
+            "idxSet": "Geo,PAD,Addr,Str,POI",
+        }
+        url = SEARCH_URL.format(query=quote(query, safe=""))
+        response = _get(self._client, url, params, "search")
+        try:
+            matches = [_parse_match(r) for r in response.json().get("results") or []]
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise ProviderError(PROVIDER, "the search service sent an unexpected answer") from exc
+        self._cache.set(cache_key, matches, SEARCH_CACHE_TTL_S)
+        return matches
+
+
+def _parse_match(result: dict[str, Any]) -> PlaceMatch:
+    address = result.get("address") or {}
+    label = address.get("freeformAddress") or address.get("municipality") or ""
+    if result.get("type") == "POI" and result.get("poi", {}).get("name"):
+        label = f"{result['poi']['name']}, {label}" if label else result["poi"]["name"]
+    position = result["position"]
+    return PlaceMatch(
+        label=label,
+        lat=float(position["lat"]),
+        lon=float(position["lon"]),
+        kind=str(result.get("type", "")),
+    )

@@ -111,6 +111,11 @@ How a trip becomes a timeline before any weather is looked up. Tests live in `ba
 - the recommendation for each interval;
 - a heatmap: one risk index per grid point for each hour from departure.
 
+`GET /api/geocode?q=dallas` returns up to 5 US places for the origin and destination fields:
+- it uses TomTom Fuzzy Search in typeahead mode;
+- results are cached for a day per query, since the free plan allows 2,500 searches a month;
+- the form only searches after 3 characters and 350 ms without typing.
+
 **Errors from the external services:**
 - `422` when no truck route exists;
 - `503` with `Retry-After` for rate limits and timeouts;
