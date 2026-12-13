@@ -37,11 +37,22 @@ export function fallbackMessage(status: number): string {
   return `The request failed (${status}).`
 }
 
+/** For a 429 from the API's per-client limits; `Retry-After` is in seconds. */
+export function rateLimitMessage(retryAfter: string | null): string {
+  const seconds = Number(retryAfter)
+  const wait =
+    retryAfter && Number.isFinite(seconds) && seconds > 0 ? `${Math.ceil(seconds)} s` : 'a minute'
+  return `Too many requests from this browser. Try again in ${wait}.`
+}
+
 export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,
     headers: { Accept: 'application/json', ...init?.headers },
   })
+  if (response.status === 429) {
+    throw new ApiError(429, rateLimitMessage(response.headers.get('Retry-After')), {})
+  }
   if (!response.ok) {
     let message = fallbackMessage(response.status)
     let fields: Record<string, string> = {}

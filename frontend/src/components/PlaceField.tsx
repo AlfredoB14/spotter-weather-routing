@@ -47,12 +47,15 @@ export function PlaceField({ id, label, value, onChange, error, disabled }: Plac
     placeholderData: keepPreviousData,
     retry: false,
   })
-  const results = long ? (search.data ?? []) : []
-  const options = value && !results.some((o) => samePlace(o, value)) ? [value, ...results] : results
+  // A failed search for new text shows its message, not the selected place or old results.
+  const failed = search.isError && typed !== value?.label
+  const results = long && !failed ? (search.data ?? []) : []
+  const options =
+    value && !failed && !results.some((o) => samePlace(o, value)) ? [value, ...results] : results
 
   let noOptionsText = 'No places found in the US'
   if (typed.length < MIN_CHARS) noOptionsText = `Type at least ${MIN_CHARS} characters`
-  else if (search.isError) noOptionsText = search.error.message
+  else if (failed) noOptionsText = search.error.message
   else if (typed !== query || search.isFetching) noOptionsText = 'Searching…'
 
   return (
