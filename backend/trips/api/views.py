@@ -21,7 +21,7 @@ GEOCODE_MAX_CHARS = 100
 
 @api_view(["GET"])
 def health(request: Request) -> Response:
-    """Liveness probe used by Railway and the frontend status chip."""
+    """Liveness probe used by Render's health checks and the frontend status chip."""
     return Response({"status": "ok"})
 
 

@@ -1,0 +1,19 @@
+# Render Blueprint (https://render.com/docs/blueprint-spec): one Docker web service
+# built from the Dockerfile. Django serves both the API and the React app.
+services:
+  - type: web
+    name: spotter-weather-routing
+    runtime: docker
+    plan: free
+    region: ohio
+    healthCheckPath: /api/health
+    # Deploy a new commit on main only once its GitHub checks pass.
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      # Asked for when the Blueprint is created; never stored in git.
+      - key: TOMTOM_API_KEY
+        sync: false
